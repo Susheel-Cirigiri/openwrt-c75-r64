@@ -1,4 +1,4 @@
-name: C75 experimental RAM build
+name: C75 R64 candidate firmware build
 on:
   push:
     paths:
@@ -46,10 +46,10 @@ jobs:
           s=remove_node(s,r'(?m)^\s*(?:[\w]+:\s*)?flash@1\s*\{')
           assert s.count('"fwconcat0"')==1
           s=s.replace('"fwconcat0"', '"firmware"')
-          # Keep the experimental firmware partition read-only.
+          # Enable firmware parsing and writes only within the first slot.
           m=re.search(r'label\s*=\s*"firmware"\s*;',s)
           assert m
-          s=s[:m.end()]+'\n\t\t\t\tread-only;'+s[m.end():]
+          s=s[:m.end()]+'\n\t\t\t\tcompatible = "denx,uimage";'+s[m.end():]
           p.write_text(s)
           print(s)
           PY
@@ -63,6 +63,7 @@ jobs:
           CONFIG_TARGET_ath79_generic=y
           CONFIG_TARGET_ath79_generic_DEVICE_airtight_c-75=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
+          CONFIG_TARGET_ROOTFS_SQUASHFS=y
           EOF
           make defconfig
           grep -Fx 'CONFIG_TARGET_ath79_generic_DEVICE_airtight_c-75=y' .config
@@ -71,15 +72,20 @@ jobs:
         run: |
           make download -j8
           make -j2 V=s
-      - name: Collect RAM image only
+      - name: Collect candidate images
         run: |
           mkdir -p output
           find source/bin/targets/ath79/generic -maxdepth 1 -name '*c-75*initramfs*' -type f -exec cp {} output/ \;
-          test "$(find output -type f | wc -l)" -gt 0
+          find source/bin/targets/ath79/generic -maxdepth 1 -name '*c-75*sysupgrade.bin' -type f -exec cp {} output/ \;
+          test "$(find output -name '*initramfs*' | wc -l)" -gt 0
+          test "$(find output -name '*sysupgrade.bin' | wc -l)" -gt 0
+          for f in output/*sysupgrade.bin; do
+            test "$(stat -c%s "$f")" -le 16318464
+          done
           cd output
           sha256sum * > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:
-          name: c75-experimental-ram-only
+          name: c75-r64-candidate-images
           path: output/
           if-no-files-found: error
